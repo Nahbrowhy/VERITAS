@@ -1,0 +1,18 @@
+{
+  "architecture": "efficientnet_b0",
+  "pretrained_weights": "DEFAULT",
+  "dataset_revision": "d8b189507fc026b3e0c794a06c318cb13d0c8743",
+  "input_size": [224, 224],
+  "classes": ["REAL", "FAKE"],
+  "seed": 42,
+  "split_manifest": "data/splits/deepguard_split_manifest.csv",
+  "training": {
+    "batch_size": 8,
+    "epochs": 20,
+    "learning_rate": 0.0001,
+    "weight_decay": 0.0001,
+    "early_stopping_patience": 5,
+    "mixed_precision": true,
+    "num_workers": 2
+  }
+}

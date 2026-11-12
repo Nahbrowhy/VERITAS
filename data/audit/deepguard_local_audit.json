@@ -1,0 +1,70 @@
+{
+  "audit_date": "2026-11-09",
+  "dataset": "Sowaiba01/Deepfake",
+  "revision": "d8b189507fc026b3e0c794a06c318cb13d0c8743",
+  "local_path": "data/raw/deepguard-full",
+  "download_verified": {
+    "image_count": 10852,
+    "manifest_rows": 10852,
+    "bytes": 283631670,
+    "mib": 270.49,
+    "size_verified": true,
+    "sha256_verified": true,
+    "jpeg_validation_errors": 0
+  },
+  "class_counts": {
+    "REAL": 5426,
+    "FAKE": 5426
+  },
+  "metadata_pairs": {
+    "pair_rows": 5352,
+    "paired_images": 10704,
+    "unpaired_images": {
+      "REAL": 74,
+      "FAKE": 74
+    }
+  },
+  "image_dimensions": {
+    "256x256": 10852
+  },
+  "exact_duplicates": {
+    "groups": 53,
+    "images_in_groups": 106,
+    "group_size": 2,
+    "classes": {
+      "REAL": 53,
+      "FAKE": 0
+    },
+    "cross_class_groups": 0,
+    "split_handling": "Keep paired records containing duplicate real images in the same split."
+  },
+  "split_manifest": {
+    "path": "data/splits/deepguard_split_manifest.csv",
+    "summary_path": "data/splits/deepguard_split_summary.json",
+    "seed": 42,
+    "group_count": 5274,
+    "cross_split_group_leakage": false,
+    "counts": {
+      "train": {
+        "images": 7581,
+        "real": 3788,
+        "fake": 3793
+      },
+      "validation": {
+        "images": 1664,
+        "real": 833,
+        "fake": 831
+      },
+      "test": {
+        "images": 1607,
+        "real": 805,
+        "fake": 802
+      }
+    }
+  },
+  "notes": [
+    "The source card claims 5,426 images per class, but metadata.csv has 5,352 pairs.",
+    "74 images per class have folder labels but no pair metadata.",
+    "Identity-grouped train/validation/test splits have not yet been created."
+  ]
+}

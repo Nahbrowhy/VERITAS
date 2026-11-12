@@ -1,0 +1,11 @@
+{
+  "source": "explainability_quantitative_final_backup/df40_test_extracted/test",
+  "scope": "Files present in the extracted backup test class folders only; not full DF40 totals and not proof of the split used for a particular reported metric.",
+  "split": "test",
+  "real_files": 1606,
+  "fake_files": 1606,
+  "total_files": 3212,
+  "train_count": null,
+  "validation_count": null,
+  "dataset_total": null
+}

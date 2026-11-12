@@ -1,0 +1,110 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Python testing, linting and type checking
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+secrets/
+credentials/
+
+# Frontend dependencies and build outputs
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+frontend/dist/
+frontend/coverage/
+
+# Package manager and local logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+*.log
+
+# ==========================================
+# Dataset files
+# ==========================================
+
+# Raw datasets - never upload dataset images
+data/raw/*
+!data/raw/.gitkeep
+
+# Processed datasets - retain placeholder only
+data/processed/*
+!data/processed/.gitkeep
+
+# Split manifests and summaries are retained
+data/splits/*
+!data/splits/.gitkeep
+!data/splits/*.csv
+!data/splits/*.json
+
+# Manual reliability images - retain placeholder only
+data/manual_reliability/images/*
+!data/manual_reliability/images/.gitkeep
+
+# ==========================================
+# Model checkpoints - Git LFS
+# ==========================================
+
+*.pt filter=lfs diff=lfs merge=lfs -text
+*.pth filter=lfs diff=lfs merge=lfs -text
+*.onnx filter=lfs diff=lfs merge=lfs -text
+
+# ==========================================
+# Generated results and local databases
+# ==========================================
+
+results/predictions/
+results/prediction_history.sqlite3
+results/manual_reliability/
+
+*.sqlite3
+*.db
+
+# ==========================================
+# IDE and operating system files
+# ==========================================
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==========================================
+# Temporary files
+# ==========================================
+
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+
+# TypeScript generated build information
+*.tsbuildinfo
+# Dataset-derived example image - not redistributed
+results/gradcam_test_example.jpg

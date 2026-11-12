@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --background: #090b10;
+  --surface: #10131b;
+  --surface-raised: #151925;
+  --border: rgba(160, 174, 207, 0.13);
+  --muted: #8d96aa;
+  --text: #eef1f8;
+  --blue: #7d9dff;
+  --violet: #ad8bff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 75% -10%, rgba(77, 91, 178, 0.15), transparent 38rem),
+    var(--background);
+  color: var(--text);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+::selection {
+  background: rgba(125, 157, 255, 0.3);
+}
+
+.glass-panel {
+  border: 1px solid var(--border);
+  background: linear-gradient(145deg, rgba(20, 24, 35, 0.94), rgba(13, 16, 24, 0.94));
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.2);
+}
+
+.quiet-grid {
+  background-image:
+    linear-gradient(rgba(155, 169, 205, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(155, 169, 205, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}

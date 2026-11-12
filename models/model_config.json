@@ -1,0 +1,27 @@
+{
+  "architecture": "EfficientNet-B0",
+  "input_size": [
+    224,
+    224
+  ],
+  "class_to_idx": {
+    "REAL": 0,
+    "FAKE": 1
+  },
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "dataset_revision": "d8b189507fc026b3e0c794a06c318cb13d0c8743",
+  "split_seed": 42,
+  "best_epoch": 1,
+  "best_validation_loss": 0.016963930872197334
+}

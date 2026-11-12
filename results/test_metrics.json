@@ -1,0 +1,54 @@
+{
+  "threshold": 0.5,
+  "accuracy": 0.9975108898568762,
+  "precision_fake": 0.99875,
+  "recall_fake": 0.9962593516209476,
+  "f1_fake": 0.9975031210986267,
+  "roc_auc": 0.9996112203962144,
+  "confusion_matrix": [
+    [
+      804,
+      1
+    ],
+    [
+      3,
+      799
+    ]
+  ],
+  "classification_report": {
+    "REAL": {
+      "precision": 0.9962825278810409,
+      "recall": 0.9987577639751553,
+      "f1-score": 0.9975186104218362,
+      "support": 805.0
+    },
+    "FAKE": {
+      "precision": 0.99875,
+      "recall": 0.9962593516209476,
+      "f1-score": 0.9975031210986267,
+      "support": 802.0
+    },
+    "accuracy": 0.9975108898568762,
+    "macro avg": {
+      "precision": 0.9975162639405204,
+      "recall": 0.9975085577980514,
+      "f1-score": 0.9975108657602314,
+      "support": 1607.0
+    },
+    "weighted avg": {
+      "precision": 0.9975139607618158,
+      "recall": 0.9975108898568762,
+      "f1-score": 0.9975108802182183,
+      "support": 1607.0
+    }
+  },
+  "evaluation": {
+    "split": "test",
+    "sample_count": 1607,
+    "checkpoint": "C:\\Users\\Faizulla\\Documents\\A1-major project7\\checkpoints\\best_model.pt",
+    "best_epoch": 1,
+    "dataset_revision": "d8b189507fc026b3e0c794a06c318cb13d0c8743",
+    "split_seed": 42,
+    "protocol": "grouped in-dataset holdout; not cross-dataset evaluation"
+  }
+}

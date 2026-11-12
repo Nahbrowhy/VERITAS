@@ -1,0 +1,163 @@
+{
+  "audit_date": "2026-11-09",
+  "downloaded": false,
+  "sources": [
+    {
+      "name": "DeepGuard",
+      "url": "https://huggingface.co/datasets/Sowaiba01/Deepfake",
+      "revision": "d8b189507fc026b3e0c794a06c318cb13d0c8743",
+      "license_declared": "MIT",
+      "access": "public, ungated",
+      "format": "JPEG folder layout with metadata.csv",
+      "card_claimed_image_count": {
+        "real": 5426,
+        "fake": 5426
+      },
+      "verified_metadata_pairs": 5352,
+      "official_file_inventory": {
+        "real_images": 5426,
+        "fake_images": 5426,
+        "total_images": 10852,
+        "total_bytes": 283631670,
+        "total_mib": 270.49,
+        "real_bytes": 156285658,
+        "fake_bytes": 127346012,
+        "metadata_unpaired_images_per_class": 74
+      },
+      "metadata_columns": [
+        "id",
+        "fake_file",
+        "real_file",
+        "method",
+        "source_identity",
+        "target_face",
+        "label_fake",
+        "label_real"
+      ],
+      "label_mapping": {
+        "REAL": 0,
+        "FAKE": 1
+      },
+      "manipulation_methods": [
+        "InsightFace inswapper_128"
+      ],
+      "pairing": "metadata.csv associates each fake_file with its real_file",
+      "sample_plan": {
+        "status": "downloaded and audited",
+        "pairs_in_metadata": 5352,
+        "downloaded_images": {
+          "real": 5426,
+          "fake": 5426
+        },
+        "actual_raw_size_mib": 270.49,
+        "local_audit": "data/audit/deepguard_local_audit.json"
+      },
+      "local_audit": {
+        "dimensions": {
+          "256x256": 10852
+        },
+        "corrupt_images": 0,
+        "exact_duplicate_groups": 53,
+        "duplicate_group_class": "REAL",
+        "cross_class_duplicate_groups": 0
+      },
+      "splits": {
+        "seed": 42,
+        "grouped_by": [
+          "real/fake pair",
+          "source_identity",
+          "target_face",
+          "exact image SHA-256"
+        ],
+        "manifest": "data/splits/deepguard_split_manifest.csv",
+        "summary": "data/splits/deepguard_split_summary.json",
+        "train": {
+          "images": 7581,
+          "real": 3788,
+          "fake": 3793
+        },
+        "validation": {
+          "images": 1664,
+          "real": 833,
+          "fake": 831
+        },
+        "test": {
+          "images": 1607,
+          "real": 805,
+          "fake": 802
+        },
+        "cross_split_group_leakage": false
+      },
+      "caveats": [
+        "Card claims 5426 images per class while metadata.csv contains 5352 pairs",
+        "Full repository byte size not measured",
+        "Source image rights and consent are not independently documented",
+        "Do not redistribute the sample"
+      ],
+      "status": "full image collection downloaded and verified"
+    },
+    {
+      "name": "deepfake-and-real-images",
+      "url": "https://huggingface.co/datasets/Hemg/deepfake-and-real-images",
+      "revision": "622591d0800678807fd227c1a967088e37ed8dfc",
+      "license_declared": null,
+      "access": "public, ungated",
+      "format": "five Parquet shards; image and class-label columns",
+      "split": {
+        "name": "train",
+        "rows": 190335,
+        "dimensions": [
+          256,
+          256
+        ],
+        "parquet_bytes": 1793526801,
+        "decoded_bytes": 2075580719
+      },
+      "class_counts": {
+        "FAKE": 95134,
+        "REAL": 95201
+      },
+      "label_mapping": {
+        "FAKE": 0,
+        "REAL": 1
+      },
+      "manipulation_methods": null,
+      "status": "not approved for use; license or written academic-use permission required"
+    },
+    {
+      "name": "FaceForensics++",
+      "url": "https://github.com/ondyari/FaceForensics",
+      "license_declared": "FaceForensics Terms of Use apply to data; repository MIT license is for code",
+      "access": "application and acceptance required",
+      "status": "not downloaded; access terms must be accepted"
+    },
+    {
+      "name": "Celeb-DF v2",
+      "url": "https://github.com/yuezunli/celeb-deepfakeforensics",
+      "license_declared": "Terms to Use Celeb-DF",
+      "access": "application and acceptance required",
+      "claimed_video_counts": {
+        "original": 590,
+        "additional_youtube_real": 300,
+        "synthesized": 5639
+      },
+      "status": "not downloaded; access terms must be accepted"
+    },
+    {
+      "name": "WildDeepfake",
+      "url": "https://github.com/xingjunm/wild-deepfake",
+      "license_declared": "research-use agreement",
+      "access": "signed agreement and applicant verification required",
+      "claimed_face_sequences": 7314,
+      "claimed_fake_videos": 707,
+      "status": "not downloaded; agreement and approval required"
+    },
+    {
+      "name": "YouTube-DF",
+      "url": null,
+      "license_declared": null,
+      "access": "unknown",
+      "status": "ambiguous dataset name; official source required"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "source": "explainability_quantitative_final_backup/backup/experiment_notes.txt and raw_gradcam_maps/",
+  "sample_count": 500,
+  "sample_description": "Balanced sampled test-image experiment, separate from full test-set evaluation.",
+  "images_per_model": {
+    "model_a": 500,
+    "model_b": 500
+  },
+  "dataset_breakdown_per_model": {
+    "DF40": {
+      "real": 125,
+      "fake": 125
+    },
+    "DeepGuard": {
+      "real": 125,
+      "fake": 125
+    }
+  },
+  "random_seed": 42,
+  "gradcam": {
+    "target": "ground-truth class",
+    "target_layer": "model.features[-1]",
+    "map_size": [
+      224,
+      224
+    ],
+    "raw_maps_present": true,
+    "raw_map_format": "NumPy .npy files"
+  },
+  "quantitative_results_present": false,
+  "missing_outputs": [
+    "Patch deletion experiment metrics",
+    "Grad-CAM AUC and random deletion AUC",
+    "Faithfulness gain and bootstrap confidence intervals",
+    "Dataset-wise explainability result summaries"
+  ],
+  "note": "The sampled explainability protocol and raw maps are not full-test-set evaluation results."
+}

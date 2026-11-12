@@ -1,0 +1,43 @@
+{
+  "dataset": "Sowaiba01/Deepfake",
+  "revision": "d8b189507fc026b3e0c794a06c318cb13d0c8743",
+  "seed": 42,
+  "strategy": "Two-stage GroupShuffleSplit (15% test, then 15% of remaining for validation); paired records, repeated source/target identities, and exact duplicate images are grouped before splitting.",
+  "sample_count": 10852,
+  "group_count": 5274,
+  "split_counts": {
+    "train": {
+      "images": 7581,
+      "proportion": 0.6986,
+      "groups": 3691,
+      "classes": {
+        "REAL": 3788,
+        "FAKE": 3793
+      }
+    },
+    "validation": {
+      "images": 1664,
+      "proportion": 0.1533,
+      "groups": 791,
+      "classes": {
+        "REAL": 833,
+        "FAKE": 831
+      }
+    },
+    "test": {
+      "images": 1607,
+      "proportion": 0.1481,
+      "groups": 792,
+      "classes": {
+        "REAL": 805,
+        "FAKE": 802
+      }
+    }
+  },
+  "cross_split_group_leakage": false,
+  "notes": [
+    "This is an in-dataset split, not cross-dataset evaluation.",
+    "74 images per class lack pair/identity metadata and are grouped only by exact image content.",
+    "The 53 exact duplicate REAL-image groups are kept in a single split."
+  ]
+}

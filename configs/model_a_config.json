@@ -1,0 +1,51 @@
+{
+  "id": "model_a",
+  "name": "Model A (DeepGuard baseline)",
+  "architecture": "efficientnet_b0",
+  "checkpoint": "checkpoints/best_model.pt",
+  "gradcam_target_layer": "features[-1]",
+  "state_dict_key": "state_dict",
+  "class_mapping_key": "class_to_idx",
+  "class_to_idx": {
+    "REAL": 0,
+    "FAKE": 1
+  },
+  "input_size": [
+    224,
+    224
+  ],
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "decision_threshold": 0.5,
+  "dataset": "DeepGuard",
+  "dataset_revision": "d8b189507fc026b3e0c794a06c318cb13d0c8743",
+  "pretrained_weights": "DEFAULT",
+  "seed": 42,
+  "split_manifest": "data/splits/deepguard_split_manifest.csv",
+  "training": {
+    "batch_size": 8,
+    "epochs": 20,
+    "learning_rate": 0.0001,
+    "weight_decay": 0.0001,
+    "early_stopping_patience": 5,
+    "mixed_precision": true,
+    "num_workers": 2
+  },
+  "best_epoch": 1,
+  "best_validation_loss": 0.016963930872197334,
+  "results": {
+    "validation": "results/best_validation_metrics.json",
+    "test": "results/test_metrics.json",
+    "history": "results/training_history.csv"
+  }
+}

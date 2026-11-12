@@ -1,0 +1,42 @@
+{
+  "id": "model_b",
+  "name": "Model B (DeepGuard + DF40)",
+  "architecture": "efficientnet_b0",
+  "checkpoint": "checkpoints/best_model_b.pt",
+  "gradcam_target_layer": "features[-1]",
+  "state_dict_key": "model_state_dict",
+  "class_mapping_key": "class_mapping",
+  "class_to_idx": {
+    "REAL": 0,
+    "FAKE": 1
+  },
+  "input_size": [
+    224,
+    224
+  ],
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "decision_threshold": 0.22618484497070312,
+  "threshold_source": "Threshold recorded in the extracted experiment notes and supplied project metadata.",
+  "dataset": "Combined DeepGuard and DF40 training data",
+  "best_epoch": 8,
+  "best_validation_loss": 0.015562748689666131,
+  "training_config_available": false,
+  "config_source": "Reconstructed from the verified checkpoint and experiment notes; no Model B config file was present in the extracted backup.",
+  "results": {
+    "validation": "results/model_b/best_validation_metrics_b.json",
+    "test": "results/model_b/test_metrics_b.json",
+    "threshold": "results/model_b/decision_threshold_b.json",
+    "history": "results/model_b/training_history_b.csv"
+  }
+}
