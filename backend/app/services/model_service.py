@@ -15,6 +15,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from torch import nn
 from torchvision.models import efficientnet_b0
 
+from ml.constants import CLASS_TO_INDEX
 from backend.app.core.settings import (
     MODEL_CHECKPOINT_OVERRIDES,
     MODEL_CONFIG_PATHS,
@@ -24,6 +25,9 @@ from backend.app.core.settings import (
 from backend.app.models.prediction import PredictionResponse, Probabilities
 from ml.explainability.gradcam import generate_gradcam, save_explanation_panel
 from ml.training.data import build_preprocessing
+
+
+CLASS_TO_IDX = CLASS_TO_INDEX
 
 
 class ModelUnavailableError(Exception):
@@ -53,6 +57,14 @@ class LoadedModel:
     decision_threshold: float
     best_epoch: int | None
     best_validation_loss: float | None
+
+
+@dataclass(frozen=True)
+class FrameInference:
+    class_index: int
+    confidence: float
+    probabilities: tuple[float, float]
+    heatmap: object | None = None
 
 
 class ModelService:
@@ -372,6 +384,81 @@ class ModelService:
             explanation_url=f"/results/predictions/{filename}",
             processing_time_ms=round(elapsed_ms, 2),
         )
+
+    def predict_pil_frame(
+        self,
+        original: Image.Image,
+        model_id: str,
+        *,
+        include_gradcam: bool = False,
+    ) -> FrameInference:
+        if model_id not in self.configs:
+            raise UnknownModelError(f"Unknown model id: {model_id}")
+        loaded = self.models.get(model_id)
+        if loaded is None:
+            expected_path = self.checkpoint_paths[model_id]
+            raise ModelUnavailableError(
+                f"{self.configs[model_id]['name']} checkpoint is missing: {expected_path}"
+            )
+
+        rgb = original.convert("RGB")
+        try:
+            preprocessing = build_preprocessing(
+                loaded.input_size,
+                loaded.mean,
+                loaded.std,
+            )
+            input_tensor = preprocessing(rgb).unsqueeze(0).to(self.device)
+            with self._prediction_lock:
+                if include_gradcam:
+                    result = generate_gradcam(
+                        loaded.model,
+                        input_tensor,
+                        self._gradcam_target_layer(loaded),
+                        decision_threshold=loaded.decision_threshold,
+                    )
+                    probabilities = (
+                        float(result.probabilities[0]),
+                        float(result.probabilities[1]),
+                    )
+                    heatmap = result.heatmap
+                    class_index = result.class_index
+                    confidence = result.confidence
+                else:
+                    with torch.inference_mode():
+                        logits = loaded.model(input_tensor)
+                        probabilities_tensor = torch.softmax(logits, dim=1)[0]
+                        probabilities = (
+                            float(probabilities_tensor[0].detach().cpu().item()),
+                            float(probabilities_tensor[1].detach().cpu().item()),
+                        )
+                        class_index = int(
+                            probabilities[1] >= loaded.decision_threshold
+                        )
+                        confidence = float(probabilities[class_index])
+                    heatmap = None
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise InferenceError(
+                f"Model inference or Grad-CAM generation failed: {exc}"
+            ) from exc
+
+        return FrameInference(
+            class_index=class_index,
+            confidence=confidence,
+            probabilities=probabilities,
+            heatmap=heatmap,
+        )
+
+    def get_decision_threshold(self, model_id: str) -> float:
+        if model_id not in self.configs:
+            raise UnknownModelError(f"Unknown model id: {model_id}")
+        loaded = self.models.get(model_id)
+        if loaded is None:
+            expected_path = self.checkpoint_paths[model_id]
+            raise ModelUnavailableError(
+                f"{self.configs[model_id]['name']} checkpoint is missing: {expected_path}"
+            )
+        return loaded.decision_threshold
 
     def _gradcam_target_layer(self, loaded: LoadedModel) -> nn.Module:
         target = self.configs[loaded.model_id]["gradcam_target_layer"]

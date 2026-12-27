@@ -27,7 +27,10 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from backend.app.core.settings import CHECKPOINT_PATH
+from backend.app.core.settings import (
+    MODEL_CHECKPOINT_OVERRIDES,
+    PROJECT_ROOT,
+)
 from backend.app.services.model_service import CLASS_TO_IDX, ModelService
 from ml.constants import DEFAULT_FAKE_THRESHOLD
 from ml.explainability.gradcam import generate_gradcam, save_explanation_panel
@@ -554,7 +557,11 @@ def main() -> int:
         type=Path,
         default=project_root / "results" / "manual_reliability",
     )
-    parser.add_argument("--checkpoint", type=Path, default=CHECKPOINT_PATH)
+    default_checkpoint = (
+        MODEL_CHECKPOINT_OVERRIDES["model_a"]
+        or PROJECT_ROOT / "checkpoints" / "best_model.pt"
+    )
+    parser.add_argument("--checkpoint", type=Path, default=default_checkpoint)
     parser.add_argument(
         "--benchmark-manifest",
         type=Path,
@@ -569,7 +576,7 @@ def main() -> int:
     try:
         labels = read_labels(args.metadata)
         entries = resolve_manual_images(args.images_dir, labels)
-        service = ModelService(checkpoint_path=args.checkpoint)
+        service = ModelService(checkpoint_paths={"model_a": args.checkpoint})
         if not service.model_loaded:
             raise ReliabilityAnalysisError(
                 f"Trained model checkpoint not found: {args.checkpoint}"

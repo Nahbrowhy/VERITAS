@@ -28,16 +28,27 @@ import {
 
 import {
   analyzeImage,
+  analyzeLiveFrame,
+  analyzeVideo,
   ApiHealth,
   getExplanationUrl,
   getHealth,
   getModelInfo,
   ModelInfo,
   Prediction,
+  VideoPrediction,
+  LiveCameraFramePrediction,
 } from "../lib/api";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_FILE_BYTES = 100 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const ACCEPTED_VIDEO_TYPES = [
+  "video/mp4",
+  "video/quicktime",
+  "video/x-msvideo",
+  "video/webm",
+];
 
 function percentage(value: number | undefined): string {
   if (value === undefined || !Number.isFinite(value)) return "—";
@@ -46,12 +57,32 @@ function percentage(value: number | undefined): string {
 
 export default function Home() {
   const fileInput = useRef<HTMLInputElement>(null);
+  const cameraVideoRef = useRef<HTMLVideoElement>(null);
+  const cameraCanvasRef = useRef<HTMLCanvasElement>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const cameraIntervalRef = useRef<number | null>(null);
+  const cameraRequestInFlightRef = useRef(false);
+  const cameraStartRequestRef = useRef(0);
+  const cameraMountedRef = useRef(true);
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [modelInfo, setModelInfo] = useState<ModelInfo | null>(null);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [prediction, setPrediction] = useState<Prediction | null>(null);
+  const [videoPrediction, setVideoPrediction] = useState<VideoPrediction | null>(null);
+  const [livePrediction, setLivePrediction] =
+    useState<LiveCameraFramePrediction | null>(null);
+  const [recentLiveResults, setRecentLiveResults] = useState<
+    LiveCameraFramePrediction[]
+  >([]);
+  const [cameraDevices, setCameraDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState("");
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraIntervalMs, setCameraIntervalMs] = useState(1000);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [mediaMode, setMediaMode] = useState<"image" | "video" | "camera">("image");
   const [selectedModel, setSelectedModel] = useState("model_a");
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -89,22 +120,87 @@ export default function Home() {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  const stopCameraTracks = useCallback(() => {
+    cameraStartRequestRef.current += 1;
+    if (cameraIntervalRef.current !== null) {
+      window.clearInterval(cameraIntervalRef.current);
+      cameraIntervalRef.current = null;
+    }
+    cameraRequestInFlightRef.current = false;
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    if (cameraVideoRef.current) {
+      cameraVideoRef.current.srcObject = null;
+    }
+    setCameraActive(false);
+  }, []);
+
+  const refreshCameraDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      setCameraError("Camera device enumeration is not supported by this browser.");
+      return;
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter((device) => device.kind === "videoinput");
+      setCameraDevices(cameras);
+      setSelectedCameraId((current) => {
+        if (current && cameras.some((camera) => camera.deviceId === current)) {
+          return current;
+        }
+        return cameras[0]?.deviceId ?? "";
+      });
+    } catch {
+      setCameraError("Available cameras could not be enumerated.");
+    }
+  }, []);
+
+  useEffect(() => {
+    cameraMountedRef.current = true;
+    void refreshCameraDevices();
+    navigator.mediaDevices?.addEventListener(
+      "devicechange",
+      refreshCameraDevices,
+    );
+    return () => {
+      cameraMountedRef.current = false;
+      navigator.mediaDevices?.removeEventListener(
+        "devicechange",
+        refreshCameraDevices,
+      );
+      stopCameraTracks();
+    };
+  }, [refreshCameraDevices, stopCameraTracks]);
+
   const selectFile = useCallback((candidate?: File) => {
     setFileError(null);
     setPrediction(null);
+    setVideoPrediction(null);
     if (!candidate) return;
-    if (!ACCEPTED_TYPES.includes(candidate.type)) {
+    const acceptedTypes =
+      mediaMode === "image" ? ACCEPTED_TYPES : ACCEPTED_VIDEO_TYPES;
+    if (!acceptedTypes.includes(candidate.type)) {
       setFile(null);
-      setFileError("Choose a JPEG, PNG, or WebP image.");
+      setFileError(
+        mediaMode === "image"
+          ? "Choose a JPEG, PNG, or WebP image."
+          : "Choose an MP4, MOV, AVI, or WebM video.",
+      );
       return;
     }
-    if (candidate.size > MAX_FILE_BYTES) {
+    const maximumSize =
+      mediaMode === "image" ? MAX_FILE_BYTES : MAX_VIDEO_FILE_BYTES;
+    if (candidate.size > maximumSize) {
       setFile(null);
-      setFileError("The image must be smaller than 10 MB.");
+      setFileError(
+        mediaMode === "image"
+          ? "The image must be smaller than 10 MB."
+          : "The video must be smaller than 100 MB.",
+      );
       return;
     }
     setFile(candidate);
-  }, []);
+  }, [mediaMode]);
 
   const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     selectFile(event.target.files?.[0]);
@@ -122,9 +218,15 @@ export default function Home() {
     setBusy(true);
     setFileError(null);
     setPrediction(null);
+    setVideoPrediction(null);
     try {
-      const result = await analyzeImage(file, selectedModel);
-      setPrediction(result);
+      if (mediaMode === "image") {
+        const result = await analyzeImage(file, selectedModel);
+        setPrediction(result);
+      } else {
+        const result = await analyzeVideo(file, selectedModel, 1);
+        setVideoPrediction(result);
+      }
       setBackendError(null);
     } catch (error) {
       const message =
@@ -144,9 +246,170 @@ export default function Home() {
   const clearAnalysis = () => {
     setFile(null);
     setPrediction(null);
+    setVideoPrediction(null);
+    setLivePrediction(null);
+    setRecentLiveResults([]);
     setFileError(null);
     if (fileInput.current) fileInput.current.value = "";
   };
+
+  const captureLiveFrame = useCallback(async () => {
+    if (
+      cameraRequestInFlightRef.current ||
+      !cameraMountedRef.current ||
+      !cameraStreamRef.current
+    ) {
+      return;
+    }
+    const video = cameraVideoRef.current;
+    const canvas = cameraCanvasRef.current;
+    if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      return;
+    }
+
+    canvas.width = Math.min(640, video.videoWidth || 640);
+    canvas.height = Math.min(480, video.videoHeight || 480);
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    cameraRequestInFlightRef.current = true;
+    try {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.82),
+      );
+      if (!blob) return;
+      const result = await analyzeLiveFrame(blob, selectedModel);
+      if (!cameraMountedRef.current) return;
+      setLivePrediction(result);
+      setRecentLiveResults((current) => [result, ...current].slice(0, 12));
+      setCameraError(null);
+    } catch (error) {
+      if (cameraMountedRef.current) {
+        setCameraError(
+          error instanceof Error
+            ? error.message
+            : "The live camera frame could not be analyzed.",
+        );
+      }
+    } finally {
+      cameraRequestInFlightRef.current = false;
+    }
+  }, [selectedModel]);
+
+  const startCamera = useCallback(async (deviceId?: string) => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Live camera access is not supported by this browser.");
+      return;
+    }
+    stopCameraTracks();
+    const startRequestId = ++cameraStartRequestRef.current;
+    setCameraStarting(true);
+    setCameraError(null);
+    setLivePrediction(null);
+    setRecentLiveResults([]);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: deviceId
+          ? {
+              deviceId: { exact: deviceId },
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            }
+          : {
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+              facingMode: "user",
+            },
+        audio: false,
+      });
+      if (
+            !cameraMountedRef.current ||
+            startRequestId !== cameraStartRequestRef.current
+      ) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      cameraStreamRef.current = stream;
+      stream.getVideoTracks().forEach((track) => {
+            track.addEventListener(
+              "ended",
+              () => {
+                if (
+                  !cameraMountedRef.current ||
+                  cameraStreamRef.current !== stream
+                ) {
+                  return;
+                }
+                stopCameraTracks();
+                setCameraError(
+                  "The selected camera disconnected. Choose another camera.",
+                );
+              },
+              { once: true },
+            );
+      });
+      setCameraActive(true);
+      if (cameraVideoRef.current) {
+        cameraVideoRef.current.srcObject = stream;
+        await cameraVideoRef.current.play();
+      }
+      await refreshCameraDevices();
+      if (cameraIntervalRef.current !== null) {
+        window.clearInterval(cameraIntervalRef.current);
+      }
+      cameraIntervalRef.current = window.setInterval(
+        () => void captureLiveFrame(),
+        cameraIntervalMs,
+      );
+    } catch (error) {
+      if (startRequestId !== cameraStartRequestRef.current) {
+        return;
+      }
+      const name =
+        error instanceof DOMException ? error.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setCameraError("Camera permission was denied. Allow camera access and try again.");
+      } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+        setCameraError("The selected camera is unavailable. Choose another camera.");
+      } else {
+        setCameraError(
+          error instanceof Error
+            ? error.message
+            : "The camera could not be started.",
+        );
+      }
+      setCameraStarting(false);
+      stopCameraTracks();
+    } finally {
+      if (startRequestId === cameraStartRequestRef.current) {
+        setCameraStarting(false);
+      }
+    }
+  }, [
+    cameraIntervalMs,
+    captureLiveFrame,
+    refreshCameraDevices,
+    stopCameraTracks,
+  ]);
+
+  useEffect(() => {
+    if (!cameraActive) return;
+    if (cameraIntervalRef.current !== null) {
+      window.clearInterval(cameraIntervalRef.current);
+    }
+    cameraIntervalRef.current = window.setInterval(
+      () => void captureLiveFrame(),
+      cameraIntervalMs,
+    );
+    return () => {
+      if (cameraIntervalRef.current !== null) {
+        window.clearInterval(cameraIntervalRef.current);
+        cameraIntervalRef.current = null;
+      }
+    };
+  }, [cameraActive, cameraIntervalMs, captureLiveFrame]);
 
   const backendReady = health !== null;
   const selectedModelInfo = modelInfo?.models.find(
@@ -367,6 +630,7 @@ export default function Home() {
                     onChange={(event) => {
                       setSelectedModel(event.target.value);
                       setPrediction(null);
+                      setVideoPrediction(null);
                     }}
                     className="focus-ring mt-2 w-full rounded-xl border border-white/10 bg-[#111522] px-3 py-2.5 text-sm text-slate-100"
                   >
@@ -384,17 +648,137 @@ export default function Home() {
                       <option value="model_a">Model A (DeepGuard baseline)</option>
                     )}
                   </select>
+                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/[0.07] bg-black/10 p-1">
+                    {(["image", "video", "camera"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          if (mode !== "camera") stopCameraTracks();
+                          setMediaMode(mode);
+                          clearAnalysis();
+                        }}
+                        className={`rounded-lg px-3 py-2 text-xs font-medium transition ${
+                          mediaMode === mode
+                            ? "bg-blue-300 text-slate-950"
+                            : "text-slate-400 hover:bg-white/[0.05]"
+                        }`}
+                      >
+                        {mode === "image"
+                          ? "Image"
+                          : mode === "video"
+                            ? "Video"
+                            : "Live Camera"}
+                      </button>
+                    ))}
+                  </div>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-sm font-medium text-slate-200">
                       <FileImage size={16} className="text-blue-200" />
-                      Source image
+                      Source {mediaMode}
                     </div>
                     <span className="text-[10px] text-slate-500">
-                      JPEG · PNG · WEBP · max 10 MB
+                      {mediaMode === "image"
+                        ? "JPEG · PNG · WEBP · max 10 MB"
+                        : mediaMode === "video"
+                          ? "MP4 · MOV · AVI · WEBM · max 100 MB"
+                          : "Browser webcam · sampled frames"}
                     </span>
                   </div>
 
-                  {!previewUrl ? (
+                  {mediaMode === "camera" ? (
+                    <div className="mt-5 rounded-2xl border border-white/[0.07] bg-black/20 p-3">
+                      <label
+                        htmlFor="camera-selection"
+                        className="block text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-500"
+                      >
+                        Camera device
+                      </label>
+                      <select
+                        id="camera-selection"
+                        value={selectedCameraId}
+                        onChange={(event) => {
+                          const nextDeviceId = event.target.value;
+                          setSelectedCameraId(nextDeviceId);
+                          if (cameraActive) {
+                            void startCamera(nextDeviceId);
+                          }
+                        }}
+                        className="focus-ring mt-2 w-full rounded-xl border border-white/10 bg-[#111522] px-3 py-2.5 text-sm text-slate-100"
+                      >
+                        {cameraDevices.map((camera, index) => (
+                          <option key={camera.deviceId} value={camera.deviceId}>
+                            {camera.label || `Camera ${index + 1}`}
+                          </option>
+                        ))}
+                        {!cameraDevices.length && (
+                          <option value="">No camera devices found</option>
+                        )}
+                      </select>
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <label>
+                          <span className="sr-only">Sampling interval</span>
+                          <select
+                            value={cameraIntervalMs}
+                            onChange={(event) =>
+                              setCameraIntervalMs(Number(event.target.value))
+                            }
+                            className="focus-ring w-full rounded-xl border border-white/10 bg-[#111522] px-3 py-2 text-xs text-slate-100"
+                          >
+                            <option value={500}>Every 500 ms</option>
+                            <option value={1000}>Every 1 second</option>
+                            <option value={2000}>Every 2 seconds</option>
+                            <option value={5000}>Every 5 seconds</option>
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          disabled={cameraStarting || !modelReady}
+                          onClick={() => {
+                            if (cameraActive) {
+                              stopCameraTracks();
+                              setLivePrediction(null);
+                            } else {
+                              void startCamera(selectedCameraId || undefined);
+                            }
+                          }}
+                          className="focus-ring rounded-xl bg-blue-300 px-3 py-2 text-xs font-semibold text-slate-950 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                        >
+                          {cameraStarting
+                            ? "Starting…"
+                            : cameraActive
+                              ? "Stop Camera"
+                              : "Start Camera"}
+                        </button>
+                      </div>
+                      <div className="relative mt-3 flex min-h-[260px] items-center justify-center overflow-hidden rounded-xl bg-black">
+                        <video
+                          ref={cameraVideoRef}
+                          autoPlay
+                          playsInline
+                          muted
+                          className="max-h-[360px] w-full object-contain"
+                        />
+                        {!cameraActive && (
+                          <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">
+                            Camera is stopped
+                          </div>
+                        )}
+                      </div>
+                      <canvas ref={cameraCanvasRef} className="hidden" />
+                      {cameraError && (
+                        <p role="alert" className="mt-3 text-xs text-rose-300">
+                          {cameraError}
+                        </p>
+                      )}
+                      <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                        Sampled-frame live detection. Frames are sent without
+                        saving camera footage or creating prediction history.
+                        Virtual cameras such as OBS Virtual Camera appear in the
+                        device list when exposed by the browser.
+                      </p>
+                    </div>
+                  ) : !previewUrl ? (
                     <div
                       onDragEnter={(event) => {
                         event.preventDefault();
@@ -417,7 +801,7 @@ export default function Home() {
                         <Upload size={20} />
                       </div>
                       <p className="mt-4 text-sm font-medium text-slate-200">
-                        Drop an image to begin
+                        Drop a {mediaMode} to begin
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
                         or choose a file from your device
@@ -427,20 +811,29 @@ export default function Home() {
                         onClick={() => fileInput.current?.click()}
                         className="focus-ring mt-5 rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08]"
                       >
-                        Browse images
+                        Browse {mediaMode === "image" ? "images" : "videos"}
                       </button>
                     </div>
                   ) : (
                     <div className="mt-5 rounded-2xl border border-white/[0.07] bg-black/20 p-3">
                       <div className="relative flex min-h-[240px] items-center justify-center overflow-hidden rounded-xl bg-black/20">
-                        <Image
-                          src={previewUrl}
-                          alt={`Selected image: ${file?.name ?? "uploaded image"}`}
-                          width={720}
-                          height={480}
-                          unoptimized
-                          className="max-h-[360px] w-full object-contain"
-                        />
+                        {mediaMode === "image" ? (
+                          <Image
+                            src={previewUrl}
+                            alt={`Selected image: ${file?.name ?? "uploaded image"}`}
+                            width={720}
+                            height={480}
+                            unoptimized
+                            className="max-h-[360px] w-full object-contain"
+                          />
+                        ) : (
+                          <video
+                            src={previewUrl}
+                            controls
+                            muted
+                            className="max-h-[360px] w-full object-contain"
+                          />
+                        )}
                       </div>
                       <div className="flex items-center justify-between gap-3 px-1 pt-3">
                         <div className="min-w-0">
@@ -466,7 +859,13 @@ export default function Home() {
                   <input
                     ref={fileInput}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept={
+                      mediaMode === "image"
+                        ? "image/jpeg,image/png,image/webp"
+                        : mediaMode === "video"
+                          ? "video/mp4,video/quicktime,video/x-msvideo,video/webm"
+                          : "video/*"
+                    }
                     onChange={onFileChange}
                     className="sr-only"
                     aria-label="Choose an image"
@@ -476,6 +875,7 @@ export default function Home() {
                       {fileError}
                     </p>
                   )}
+                  {mediaMode !== "camera" && (
                   <div className="mt-5 flex flex-wrap items-center gap-3">
                     <button
                       type="button"
@@ -491,7 +891,7 @@ export default function Home() {
                       ) : (
                         <>
                           <Microscope size={16} />
-                          Analyze image
+                          Analyze {mediaMode}
                         </>
                       )}
                     </button>
@@ -501,6 +901,7 @@ export default function Home() {
                         : "Results are produced by the loaded local model."}
                     </p>
                   </div>
+                  )}
                 </div>
 
                 <div className="glass-panel min-h-[350px] rounded-2xl p-5 sm:p-6">
@@ -509,14 +910,17 @@ export default function Home() {
                       <Gauge size={16} className="text-violet-200" />
                       Analysis result
                     </div>
-                    {prediction && (
+                    {(prediction || videoPrediction || livePrediction) && (
                       <span className="rounded-full border border-white/10 px-2.5 py-1 text-[10px] text-slate-400">
-                        {prediction.processing_time_ms.toFixed(0)} ms
+                        {(prediction?.processing_time_ms ??
+                          videoPrediction?.processing_time_ms ??
+                          livePrediction?.processing_time_ms ??
+                          0).toFixed(0)} ms
                       </span>
                     )}
                   </div>
 
-                  {!prediction ? (
+                  {!prediction && !videoPrediction && !livePrediction ? (
                     <div className="flex min-h-[290px] flex-col items-center justify-center text-center">
                       <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.07] bg-white/[0.025] text-slate-600">
                         <ImagePlus size={22} />
@@ -529,7 +933,7 @@ export default function Home() {
                         prediction and explanation.
                       </p>
                     </div>
-                  ) : (
+                  ) : prediction ? (
                     <div className="mt-5">
                       <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/15 p-4">
                         <div>
@@ -590,9 +994,242 @@ export default function Home() {
                         it is not definitive proof or exact forgery localization.
                       </div>
                     </div>
-                  )}
+                  ) : livePrediction ? (
+                    <div className="mt-5">
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/15 p-4">
+                        <div>
+                          <p className="text-[10px] uppercase tracking-[0.17em] text-slate-500">
+                            Latest sampled frame
+                          </p>
+                          <p
+                            className={`mt-1 text-2xl font-semibold ${
+                              livePrediction.prediction === "FAKE"
+                                ? "text-rose-300"
+                                : "text-emerald-300"
+                            }`}
+                          >
+                            {livePrediction.prediction}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] uppercase tracking-[0.17em] text-slate-500">
+                            Confidence
+                          </p>
+                          <p className="mt-1 text-xl font-medium text-white">
+                            {percentage(livePrediction.confidence)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                          <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500">
+                            REAL probability
+                          </p>
+                          <p className="mt-1 text-lg font-medium text-slate-200">
+                            {percentage(livePrediction.probabilities.real)}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                          <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500">
+                            FAKE probability
+                          </p>
+                          <p className="mt-1 text-lg font-medium text-slate-200">
+                            {percentage(livePrediction.probabilities.fake)}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                        Sampled-frame live detection only. This result does not
+                        use temporal video analysis or imply that Grad-CAM is
+                        forensic proof.
+                      </p>
+                      {recentLiveResults.length > 0 && (
+                        <div className="mt-4 max-h-44 overflow-auto rounded-xl border border-white/[0.07]">
+                          {recentLiveResults.map((result, index) => (
+                            <div
+                              key={`${result.analyzed_at}-${index}`}
+                              className="flex items-center justify-between border-b border-white/[0.05] px-3 py-2 text-[11px] last:border-b-0"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={
+                                    result.prediction === "FAKE"
+                                      ? "font-medium text-rose-300"
+                                      : "font-medium text-emerald-300"
+                                  }
+                                >
+                                  {result.prediction}
+                                </span>
+                                <span className="text-slate-600">
+                                  {new Date(result.analyzed_at).toLocaleTimeString()}
+                                </span>
+                              </div>
+                              <span className="text-slate-400">
+                                FAKE {percentage(result.probabilities.fake)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : videoPrediction ? (
+                    <div className="mt-5">
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/15 p-4">
+                        <div>
+                          <p className="text-[10px] uppercase tracking-[0.17em] text-slate-500">
+                            Frame-based video assessment
+                          </p>
+                          <p
+                            className={`mt-1 text-2xl font-semibold ${
+                              videoPrediction.prediction === "FAKE"
+                                ? "text-rose-300"
+                                : "text-emerald-300"
+                            }`}
+                          >
+                            {videoPrediction.prediction}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] uppercase tracking-[0.17em] text-slate-500">
+                            Median confidence
+                          </p>
+                          <p className="mt-1 text-xl font-medium text-white">
+                            {percentage(videoPrediction.confidence)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 grid grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                          <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500">
+                            Frames analysed
+                          </p>
+                          <p className="mt-1 text-lg font-medium text-slate-200">
+                            {videoPrediction.frames_analyzed}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                          <p className="text-[10px] uppercase tracking-[0.15em] text-slate-500">
+                            FAKE probability
+                          </p>
+                          <p className="mt-1 text-lg font-medium text-slate-200">
+                            {percentage(videoPrediction.probabilities.fake)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-3 text-[11px]">
+                        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                          <p className="text-slate-500">Mean fake</p>
+                          <p className="mt-1 text-slate-200">
+                            {percentage(videoPrediction.aggregation_signals.mean_fake_probability)}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                          <p className="text-slate-500">Median fake</p>
+                          <p className="mt-1 text-slate-200">
+                            {percentage(videoPrediction.aggregation_signals.median_fake_probability)}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                          <p className="text-slate-500">Maximum fake</p>
+                          <p className="mt-1 text-slate-200">
+                            {percentage(videoPrediction.aggregation_signals.maximum_fake_probability)}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                          <p className="text-slate-500">Suspicious frames</p>
+                          <p className="mt-1 text-slate-200">
+                            {percentage(videoPrediction.aggregation_signals.suspicious_frame_proportion)}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                        Frame-based sampled-frame analysis. This implementation
+                        does not model temporal inconsistencies. Median FAKE
+                        probability is shown as the video-level signal, but has
+                        not been validated against labelled video data.
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               </div>
+
+              {videoPrediction && (
+                <div className="glass-panel mt-5 rounded-2xl p-5 sm:p-6">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-violet-200/80">
+                        Frame-level results
+                      </p>
+                      <h3 className="mt-2 text-base font-semibold text-white">
+                        {videoPrediction.frames_analyzed} sampled frames ·{" "}
+                        {videoPrediction.duration_seconds.toFixed(1)} seconds
+                      </h3>
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      Interval {videoPrediction.frame_interval_seconds}s
+                    </span>
+                  </div>
+                  <div className="mt-4 max-h-64 overflow-auto rounded-xl border border-white/[0.07]">
+                    {videoPrediction.frame_predictions.map((frame) => (
+                      <div
+                        key={`${frame.frame_index}-${frame.timestamp_seconds}`}
+                        className="grid grid-cols-[90px_80px_1fr] items-center gap-3 border-b border-white/[0.05] px-3 py-2 text-[11px] last:border-b-0"
+                      >
+                        <span className="text-slate-400">
+                          {frame.timestamp_seconds.toFixed(2)} s
+                        </span>
+                        <span
+                          className={
+                            frame.prediction === "FAKE"
+                              ? "font-medium text-rose-300"
+                              : "font-medium text-emerald-300"
+                          }
+                        >
+                          {frame.prediction}
+                        </span>
+                        <span className="text-slate-400">
+                          FAKE {percentage(frame.probabilities.fake)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {videoPrediction.suspicious_timestamps_seconds.length > 0 && (
+                    <p className="mt-3 text-xs text-slate-500">
+                      Suspicious timestamps:{" "}
+                      {videoPrediction.suspicious_timestamps_seconds
+                        .map((timestamp) => `${timestamp.toFixed(2)} s`)
+                        .join(", ")}
+                    </p>
+                  )}
+                  {videoPrediction.gradcam_frames.length > 0 && (
+                    <div className="mt-5 grid gap-4 md:grid-cols-2">
+                      {videoPrediction.gradcam_frames.map((frame) => (
+                        <div
+                          key={`${frame.frame_index}-${frame.timestamp_seconds}`}
+                          className="rounded-xl border border-white/[0.07] bg-black/20 p-3"
+                        >
+                          <div className="mb-2 flex justify-between text-[11px]">
+                            <span className="text-slate-400">
+                              {frame.timestamp_seconds.toFixed(2)} s
+                            </span>
+                            <span className="text-slate-400">
+                              FAKE {percentage(frame.fake_probability)}
+                            </span>
+                          </div>
+                          <Image
+                            src={getExplanationUrl(frame.explanation_url)}
+                            alt={`Frame at ${frame.timestamp_seconds.toFixed(2)} seconds with Grad-CAM`}
+                            width={1200}
+                            height={520}
+                            unoptimized
+                            className="h-auto w-full rounded-lg"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {prediction && (
                 <div className="glass-panel mt-5 rounded-2xl p-5 sm:p-6">

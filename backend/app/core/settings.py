@@ -30,6 +30,18 @@ ALLOWED_CONTENT_TYPES = {
     "image/png",
     "image/webp",
 }
+MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024
+ALLOWED_VIDEO_CONTENT_TYPES = {
+    "video/mp4",
+    "video/quicktime",
+    "video/x-msvideo",
+    "video/webm",
+}
+MAX_VIDEO_DURATION_SECONDS = 300.0
+VIDEO_FRAME_INTERVAL_SECONDS = 1.0
+MAX_VIDEO_FRAMES = 120
+MAX_GRADCAM_VIDEO_FRAMES = 6
+LIVE_FRAME_MAX_BYTES = 2 * 1024 * 1024
 CORS_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
