@@ -5,7 +5,7 @@
 
 VERITAS is an explainable deepfake detection platform designed to classify facial images as REAL or FAKE using deep learning. It combines EfficientNet-B0 image classification with Grad-CAM visual explanations to help users understand which image regions influenced a prediction.
 
-The platform provides two independently configurable detection models, a FastAPI backend, and a Next.js frontend with image detection, model evaluation, and prediction history.
+The platform provides two independently configurable detection models, a FastAPI backend, and a Next.js frontend with image detection, frame-sampled video analysis, live webcam detection, model evaluation, and prediction history.
 
 ---
 
@@ -18,6 +18,8 @@ The platform provides two independently configurable detection models, a FastAPI
 - **Evaluation dashboard:** Displays available model and experiment evaluation artifacts.
 - **Prediction history:** Persistent prediction records using SQLite.
 - **Interactive frontend:** Responsive interface for image uploads and prediction results.
+- **Frame-sampled video analysis:** Uniformly sampled video frames are classified with the selected image model; the result does not use temporal deepfake modeling.
+- **Live camera analysis:** Browser webcam and virtual-camera device selection with sampled-frame inference and no live-frame prediction-history entries.
 - **Reliability analysis:** Separate workflow for examining manually labeled images and prediction errors.
 
 ---
@@ -364,6 +366,28 @@ The prediction history uses a local SQLite database:
 
 Generated prediction and Grad-CAM records are retained locally for the history interface and are excluded from Git.
 
+The main analysis page also supports:
+
+- Image upload and Grad-CAM with JPEG, PNG, or WebP files up to 10 MiB.
+- Frame-sampled video upload with MP4, MOV, AVI, or WebM files up to 100 MiB and a maximum of 300 seconds.
+- Live browser webcam analysis through device enumeration and camera selection.
+- OBS Virtual Camera and other virtual cameras exposed by the browser, subject to browser and operating-system camera permissions.
+
+### API Endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | Backend and loaded checkpoint status |
+| `GET /api/model-info` | Model A and Model B metadata |
+| `GET /api/evaluation` | Available evaluation artifacts |
+| `POST /api/predict` | Image classification and image Grad-CAM |
+| `POST /api/predict-video` | Uniform frame sampling and frame-based video assessment |
+| `POST /api/predict-frame` | One live-camera JPEG frame; not stored in prediction history |
+| `GET /api/history` | Search and paginate prediction history |
+| `DELETE /api/history` | Clear prediction history |
+
+Live-camera frames are sent for transient inference only and are not saved as prediction-history records.
+
 ---
 
 ## Reliability Analysis
@@ -395,6 +419,9 @@ See `data/manual_reliability/README.md` for the expected image and label format.
 - The Model B evaluation JSON artifacts are not currently included in the repository.
 - The Hemg dataset was excluded pending verified reuse permission.
 - Manual reliability metrics require an independently labeled image collection.
+- Video assessment currently applies image-model inference to uniformly sampled frames. It does not model temporal inconsistencies and must not be described as temporal deepfake detection.
+- The median-frame-fake-probability video aggregation has not been validated with labelled video data. Its aggregation validity remains an outstanding validation task.
+- Live-camera inference has no prediction-history entry and no Grad-CAM output; it reports each sampled frame independently.
 
 ---
 

@@ -27,6 +27,90 @@ def jpeg_bytes() -> bytes:
 
 
 class PredictionAPITests(unittest.TestCase):
+    def test_live_camera_frame_predictions_for_both_models(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            history_service = HistoryService(
+                Path(temporary_directory) / "history.sqlite3",
+                PREDICTIONS_DIR,
+            )
+            with TestClient(app) as client:
+                client.app.state.history_service = history_service
+                for model_id in ("model_a", "model_b"):
+                    with self.subTest(model_id=model_id):
+                        response = client.post(
+                            "/api/predict-frame",
+                            data={"model_id": model_id},
+                            files={
+                                "file": (
+                                    "camera-frame.jpg",
+                                    jpeg_bytes(),
+                                    "image/jpeg",
+                                )
+                            },
+                        )
+                        self.assertEqual(response.status_code, 200, response.text)
+                        body = response.json()
+                        self.assertEqual(body["model_id"], model_id)
+                        self.assertEqual(
+                            body["analysis_type"],
+                            "sampled_frame_live",
+                        )
+                        self.assertIn(body["prediction"], ("REAL", "FAKE"))
+                        self.assertAlmostEqual(
+                            body["probabilities"]["real"]
+                            + body["probabilities"]["fake"],
+                            1.0,
+                            places=5,
+                        )
+                        self.assertTrue(body["analyzed_at"])
+                        self.assertGreater(body["processing_time_ms"], 0)
+
+                corrupted = client.post(
+                    "/api/predict-frame",
+                    files={
+                        "file": (
+                            "camera-frame.jpg",
+                            b"not a jpeg",
+                            "image/jpeg",
+                        )
+                    },
+                )
+                self.assertEqual(corrupted.status_code, 400)
+
+                unsupported = client.post(
+                    "/api/predict-frame",
+                    files={
+                        "file": (
+                            "camera-frame.png",
+                            b"not used",
+                            "image/png",
+                        )
+                    },
+                )
+                self.assertEqual(unsupported.status_code, 415)
+                self.assertEqual(client.get("/api/history").json()["total"], 0)
+
+    def test_history_delete_routes_allow_browser_preflight(self) -> None:
+        client = TestClient(app)
+        for path in ("/api/history", "/api/history/example-id"):
+            with self.subTest(path=path):
+                response = client.options(
+                    path,
+                    headers={
+                        "Origin": "http://localhost:3000",
+                        "Access-Control-Request-Method": "DELETE",
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    response.headers["access-control-allow-origin"],
+                    "http://localhost:3000",
+                )
+                self.assertIn(
+                    "DELETE",
+                    response.headers["access-control-allow-methods"],
+                )
+
     def test_both_model_predictions_and_validation_errors(self) -> None:
         generated_explanations: list[Path] = []
         history_directory = tempfile.TemporaryDirectory()

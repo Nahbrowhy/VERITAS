@@ -16,6 +16,7 @@ from backend.app.core.settings import (
 )
 from backend.app.services.history_service import HistoryService
 from backend.app.services.model_service import ModelService
+from backend.app.services.video_service import VideoService
 
 
 @asynccontextmanager
@@ -24,6 +25,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     app.state.model_service = ModelService()
     app.state.history_service = HistoryService(HISTORY_DATABASE_PATH, PREDICTIONS_DIR)
+    app.state.video_service = VideoService(
+        app.state.model_service,
+        PREDICTIONS_DIR,
+    )
     yield
 
 
@@ -42,7 +47,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 app.include_router(router)

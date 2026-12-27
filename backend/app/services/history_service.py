@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import re
 import sqlite3
 import uuid
@@ -14,6 +15,7 @@ from backend.app.models.prediction import (
     HistoryListResponse,
     HistoryRecord,
     PredictionResponse,
+    VideoPredictionResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,6 +51,23 @@ class HistoryService:
                 )
                 """
             )
+            existing_columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(prediction_history)"
+                ).fetchall()
+            }
+            for column_sql in (
+                "ALTER TABLE prediction_history ADD COLUMN media_type TEXT NOT NULL DEFAULT 'image'",
+                "ALTER TABLE prediction_history ADD COLUMN frames_analyzed INTEGER",
+                "ALTER TABLE prediction_history ADD COLUMN duration_seconds REAL",
+                "ALTER TABLE prediction_history ADD COLUMN frame_interval_seconds REAL",
+                "ALTER TABLE prediction_history ADD COLUMN aggregation_method TEXT",
+                "ALTER TABLE prediction_history ADD COLUMN explanation_refs TEXT",
+            ):
+                column_name = column_sql.split(" ADD COLUMN ", 1)[1].split(" ", 1)[0]
+                if column_name not in existing_columns:
+                    connection.execute(column_sql)
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_prediction_history_date "
                 "ON prediction_history(analyzed_at)"
@@ -60,21 +79,31 @@ class HistoryService:
 
     def create(
         self,
-        response: PredictionResponse,
+        response: PredictionResponse | VideoPredictionResponse,
         original_filename: str | None,
+        *,
+        media_type: Literal["image", "video"] = "image",
+        frames_analyzed: int | None = None,
+        duration_seconds: float | None = None,
+        frame_interval_seconds: float | None = None,
+        aggregation_method: str | None = None,
     ) -> HistoryRecord:
         filename = self._safe_original_filename(original_filename)
         analyzed_at = datetime.now(timezone.utc).isoformat()
         explanation_ref = self._explanation_ref(response.explanation_url)
         record_id = str(uuid.uuid4())
+        explanation_refs = self._response_explanation_refs(response)
+        explanation_refs_json = json.dumps(explanation_refs) if explanation_refs else None
         with self._connection() as connection:
             connection.execute(
                 """
                 INSERT INTO prediction_history (
                     id, filename, prediction, real_probability, fake_probability,
                     model_id, model_name, decision_threshold, processing_time_ms,
-                    analyzed_at, explanation_ref
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    analyzed_at, explanation_ref, media_type, frames_analyzed,
+                    duration_seconds, frame_interval_seconds, aggregation_method,
+                    explanation_refs
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record_id,
@@ -88,6 +117,12 @@ class HistoryService:
                     response.processing_time_ms,
                     analyzed_at,
                     explanation_ref,
+                    media_type,
+                    frames_analyzed,
+                    duration_seconds,
+                    frame_interval_seconds,
+                    aggregation_method,
+                    explanation_refs_json,
                 ),
             )
             row = connection.execute(
@@ -156,7 +191,8 @@ class HistoryService:
         normalized_id = self._validate_id(record_id)
         with self._connection() as connection:
             row = connection.execute(
-                "SELECT explanation_ref FROM prediction_history WHERE id = ?",
+                "SELECT explanation_ref, explanation_refs "
+                "FROM prediction_history WHERE id = ?",
                 (normalized_id,),
             ).fetchone()
             if row is None:
@@ -164,16 +200,17 @@ class HistoryService:
             connection.execute(
                 "DELETE FROM prediction_history WHERE id = ?", (normalized_id,)
             )
-        self._remove_explanation(row["explanation_ref"])
+        self._remove_explanations(row)
 
     def clear(self) -> int:
         with self._connection() as connection:
             rows = connection.execute(
-                "SELECT explanation_ref FROM prediction_history"
+                "SELECT explanation_ref, explanation_refs "
+                "FROM prediction_history"
             ).fetchall()
             connection.execute("DELETE FROM prediction_history")
         for row in rows:
-            self._remove_explanation(row["explanation_ref"])
+            self._remove_explanations(row)
         return len(rows)
 
     def _connect(self) -> sqlite3.Connection:
@@ -221,6 +258,43 @@ class HistoryService:
             return None
         return f"{_PREDICTIONS_SUBDIR}/{filename}"
 
+    def _response_explanation_refs(
+        self,
+        response: PredictionResponse | VideoPredictionResponse,
+    ) -> list[str]:
+        urls = [response.explanation_url]
+        gradcam_frames = getattr(response, "gradcam_frames", None)
+        if isinstance(gradcam_frames, list):
+            urls.extend(
+                frame.explanation_url
+                for frame in gradcam_frames
+                if hasattr(frame, "explanation_url")
+            )
+        refs: list[str] = []
+        for url in urls:
+            ref = self._explanation_ref(url)
+            if ref is not None and ref not in refs:
+                refs.append(ref)
+        return refs
+
+    def _remove_explanations(self, row: sqlite3.Row) -> None:
+        refs: list[str] = []
+        stored_refs = row["explanation_refs"] if "explanation_refs" in row.keys() else None
+        if stored_refs:
+            try:
+                parsed = json.loads(stored_refs)
+                if isinstance(parsed, list):
+                    refs.extend(
+                        ref for ref in parsed if isinstance(ref, str)
+                    )
+            except (json.JSONDecodeError, TypeError):
+                logger.exception("Could not parse stored prediction explanation references.")
+        primary_ref = row["explanation_ref"]
+        if primary_ref is not None and primary_ref not in refs:
+            refs.append(primary_ref)
+        for ref in refs:
+            self._remove_explanation(ref)
+
     def _explanation_path(self, explanation_ref: str | None) -> Path | None:
         if not explanation_ref or not explanation_ref.startswith(
             f"{_PREDICTIONS_SUBDIR}/"
@@ -264,4 +338,17 @@ class HistoryService:
                 f"/results/{row['explanation_ref']}" if available else None
             ),
             explanation_available=available,
+            media_type=row["media_type"] if "media_type" in row.keys() else "image",
+            frames_analyzed=row["frames_analyzed"] if "frames_analyzed" in row.keys() else None,
+            duration_seconds=row["duration_seconds"] if "duration_seconds" in row.keys() else None,
+            frame_interval_seconds=(
+                row["frame_interval_seconds"]
+                if "frame_interval_seconds" in row.keys()
+                else None
+            ),
+            aggregation_method=(
+                row["aggregation_method"]
+                if "aggregation_method" in row.keys()
+                else None
+            ),
         )
